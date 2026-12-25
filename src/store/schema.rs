@@ -219,9 +219,11 @@ CREATE INDEX IF NOT EXISTS worker_runs_work_item_status_idx
     ON worker_runs(work_item_id, role, status)
     WHERE work_item_id IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS worker_runs_request_status_idx
+-- Older servers could complete a butler before answering. Allow retry on pending requests.
+CREATE UNIQUE INDEX IF NOT EXISTS worker_runs_live_butler_idx
     ON worker_runs(request_id)
-    WHERE role = 'butler' AND status IN ('created', 'active', 'completed');
+    WHERE role = 'butler' AND status IN ('created', 'active');
+DROP INDEX IF EXISTS worker_runs_request_status_idx;
 
 CREATE TABLE IF NOT EXISTS work_item_audit_scope (
     audit_work_item_id TEXT NOT NULL REFERENCES work_items(work_item_id) ON DELETE CASCADE,

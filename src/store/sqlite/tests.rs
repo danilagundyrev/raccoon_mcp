@@ -1079,14 +1079,44 @@ async fn feature_waits_for_answered_request_butler_to_finish() {
         })
         .await
         .unwrap();
+    // Simulate an older server that completed a run while its request was pending.
+    sqlx::query("UPDATE worker_runs SET status = 'completed' WHERE worker_run_id = ?")
+        .bind(butler.worker_run_id.to_string())
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    let butler = store
+        .create_worker_run(CreateWorkerRun {
+            parent_instance_id: target.instance.instance_id,
+            role: WorkerRole::Butler,
+            task_summary: "Inspect the Android contract".to_owned(),
+            context_refs: json!([]),
+            addresses_audit_run_id: None,
+            request_id: Some(request.request_id),
+            work_item_id: None,
+        })
+        .await
+        .unwrap();
     let butler = store
         .activate_worker_run(butler.worker_run_id)
         .await
         .unwrap();
+    assert!(matches!(
+        store
+            .complete_worker_run(butler.worker_run_id, "Too soon")
+            .await,
+        Err(StoreError::Conflict(_))
+    ));
     store
         .claim_request(ActorRef::Worker(butler.worker_run_id), request.request_id)
         .await
         .unwrap();
+    assert!(matches!(
+        store
+            .complete_worker_run(butler.worker_run_id, "Too soon")
+            .await,
+        Err(StoreError::Conflict(_))
+    ));
     store
         .answer_request(AnswerRequest {
             actor: ActorRef::Worker(butler.worker_run_id),

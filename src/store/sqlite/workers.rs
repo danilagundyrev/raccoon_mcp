@@ -357,7 +357,21 @@ impl SqliteStore {
             return Err(expired_worker_lease(worker_run_id));
         }
 
+        let mut transaction = self.pool.begin().await?;
         if target_status == WorkerRunStatus::Completed {
+            if let Some(request_id) = worker.request_id {
+                let terminal: bool = sqlx::query_scalar(
+                    "SELECT status IN ('answered', 'failed') FROM requests WHERE request_id = ?",
+                )
+                .bind(request_id.to_string())
+                .fetch_one(&mut *transaction)
+                .await?;
+                if !terminal {
+                    return Err(StoreError::Conflict(format!(
+                        "request {request_id} is still open; answer it or fail the worker"
+                    )));
+                }
+            }
             let required_artifact_kind = match (worker.role, worker.work_item_id) {
                 (WorkerRole::Auditor, _) => Some("audit_report"),
                 (WorkerRole::Executor, Some(_)) => Some("implementation_report"),
@@ -372,7 +386,7 @@ impl SqliteStore {
                 )
                 .bind(worker_run_id.to_string())
                 .bind(required_artifact_kind)
-                .fetch_one(&self.pool)
+                .fetch_one(&mut *transaction)
                 .await?;
                 if artifact_exists == 0 {
                     return Err(StoreError::Conflict(format!(
@@ -382,7 +396,6 @@ impl SqliteStore {
             }
         }
 
-        let mut transaction = self.pool.begin().await?;
         let result = sqlx::query(
             "UPDATE worker_runs
              SET status = ?, result_summary = ?, error_summary = ?,
@@ -462,14 +475,14 @@ async fn validate_butler_request_link(
     let blocking_attempts: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM worker_runs
          WHERE request_id = ? AND role = 'butler'
-           AND status IN ('created', 'active', 'completed')",
+           AND status IN ('created', 'active')",
     )
     .bind(request_id.to_string())
     .fetch_one(&mut **transaction)
     .await?;
     if blocking_attempts != 0 {
         return Err(StoreError::Conflict(format!(
-            "request {request_id} already has an active or completed butler attempt"
+            "request {request_id} already has an active butler attempt"
         )));
     }
     Ok(())
