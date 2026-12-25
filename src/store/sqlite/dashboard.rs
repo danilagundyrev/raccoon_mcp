@@ -4,6 +4,14 @@ use sqlx::{Column, TypeInfo, ValueRef};
 
 const SNAPSHOT_LIMIT: i64 = 1000;
 
+// Keep only the most recent scope. Events are immutable except for retention deletes.
+pub(super) struct EventFeed {
+    project: Option<String>,
+    version: (i64, i64),
+    events: Value,
+    total: Value,
+}
+
 impl SqliteStore {
     /// A human observer reads all repositories without acquiring an actor or renewing a lease.
     /// One read transaction keeps related cards, workers and events in the same SQLite snapshot.
@@ -35,6 +43,23 @@ impl SqliteStore {
         ];
         for (name, select, order) in collections {
             let scope = if name == "projects" { None } else { project_id };
+            let version = if name == "events" {
+                // Separate scalar queries let SQLite use its count and max fast paths.
+                let version: (i64, i64) = sqlx::query_as(
+                    "SELECT (SELECT count(*) FROM events), (SELECT coalesce(max(event_id), 0) FROM events)",
+                ).fetch_one(&mut *transaction).await?;
+                if let Some(feed) = self.event_feed.lock().unwrap().as_ref()
+                    && feed.project.as_deref() == scope
+                    && feed.version == version
+                {
+                    snapshot[name] = feed.events.clone();
+                    snapshot["totals"][name] = feed.total.clone();
+                    continue;
+                }
+                Some(version)
+            } else {
+                None
+            };
             // All SQL identifiers and expressions above are compile-time constants. Only values are bound.
             let query = format!(
                 "SELECT *, count(*) OVER() AS _total FROM ({select}) WHERE (? IS NULL OR project_id = ?) ORDER BY {order} LIMIT ?"
@@ -52,6 +77,14 @@ impl SqliteStore {
             );
             snapshot[name] =
                 Value::Array(rows.iter().map(dashboard_row).collect::<Result<_, _>>()?);
+            if let Some(version) = version {
+                *self.event_feed.lock().unwrap() = Some(EventFeed {
+                    project: scope.map(str::to_owned),
+                    version,
+                    events: snapshot[name].clone(),
+                    total: snapshot["totals"][name].clone(),
+                });
+            }
         }
         transaction.commit().await?;
         Ok(snapshot)
@@ -179,6 +212,48 @@ mod tests {
         );
         assert_eq!(snapshot["instances"][0]["capabilities"]["spawning"], true);
         assert!(snapshot["work_items"].as_array().unwrap().is_empty());
+        store.pool.close().await;
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn event_feed_tracks_scope_appends_and_retention() {
+        let (store, path) = test_store(90).await;
+        let actor = store
+            .connect_orchestrator(connect_command("events", "api", "C:/events"))
+            .await
+            .unwrap();
+        for title in ["first", "second"] {
+            store
+                .create_feature(CreateFeature {
+                    parent_instance_id: actor.instance.instance_id,
+                    title: title.into(),
+                    summary: title.into(),
+                })
+                .await
+                .unwrap();
+            let snapshot = store.dashboard_snapshot(None).await.unwrap();
+            assert_eq!(
+                snapshot["totals"]["events"],
+                if title == "first" { 1 } else { 2 }
+            );
+            assert_eq!(
+                store.dashboard_snapshot(None).await.unwrap()["events"],
+                snapshot["events"]
+            );
+        }
+        sqlx::query("DELETE FROM events WHERE event_id = 1")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.dashboard_snapshot(None).await.unwrap()["totals"]["events"],
+            1
+        );
+        assert_eq!(
+            store.dashboard_snapshot(Some("other")).await.unwrap()["totals"]["events"],
+            0
+        );
         store.pool.close().await;
         let _ = std::fs::remove_file(path);
     }

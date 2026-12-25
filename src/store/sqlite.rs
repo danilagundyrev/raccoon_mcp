@@ -100,6 +100,7 @@ pub struct SqliteStore {
     work_item_claim_lease_duration: chrono::Duration,
     write_lock: Arc<Mutex<()>>,
     notifications: Arc<NotificationHub>,
+    event_feed: Arc<StdMutex<Option<dashboard::EventFeed>>>,
 }
 
 pub struct EventWaitOptions<'a> {
@@ -204,6 +205,7 @@ impl SqliteStore {
             ),
             write_lock: Arc::new(Mutex::new(())),
             notifications: Arc::new(NotificationHub::default()),
+            event_feed: Arc::default(),
         })
     }
 
