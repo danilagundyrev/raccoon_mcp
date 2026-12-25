@@ -1555,7 +1555,7 @@ fn work_graph_tools_publish_revision_and_dependency_contracts() {
     );
     let list = list_work_items_schema();
     assert_eq!(list["properties"]["limit"]["maximum"], 100);
-    assert_eq!(list["properties"]["after_work_item_id"]["format"], "uuid");
+    assert_eq!(list["properties"]["after_work_item_id"]["type"], "string");
     for schema in [
         list_features_schema(),
         list_worker_runs_schema(),

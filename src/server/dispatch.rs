@@ -342,7 +342,7 @@ pub(super) async fn call_tool(
         }
         "list_work_items" => {
             let feature_id = parse_feature_id(&arguments)?;
-            let after_work_item_id = optional_work_item_id(&arguments, "after_work_item_id")?;
+            let after_work_item_id = optional_string(&arguments, "after_work_item_id")?;
             let limit = optional_limit(&arguments)?.unwrap_or(20);
             store
                 .list_work_items(feature_id, after_work_item_id, limit)

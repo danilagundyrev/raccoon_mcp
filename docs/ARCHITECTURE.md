@@ -114,7 +114,7 @@ Use pages for a large feature:
 }
 ```
 
-If `has_more` is true, pass `work_items.next_cursor` as `after_work_item_id` in the next call.
+If `has_more` is true, pass `work_items.next_cursor` as `after_work_item_id` in the next call. Treat the cursor as an opaque string. It includes the original priority. Older UUID-only cursors still use the current priority. Pages are live, so reconcile concurrent changes through events.
 
 ### 3. Claim the item
 

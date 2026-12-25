@@ -790,7 +790,7 @@ pub(super) fn list_work_items_schema() -> Value {
         "additionalProperties": false,
         "properties": {
             "feature_id": { "type": "string", "format": "uuid" },
-            "after_work_item_id": { "type": "string", "format": "uuid" },
+            "after_work_item_id": { "type": "string", "description": "Pass next_cursor unchanged. Legacy work item UUIDs are also accepted." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
         },
         "required": ["feature_id"]

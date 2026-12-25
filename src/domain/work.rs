@@ -265,7 +265,7 @@ pub struct WorkItem {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WorkItemPage {
     pub items: Vec<WorkItem>,
-    pub next_cursor: Option<WorkItemId>,
+    pub next_cursor: Option<String>,
     pub has_more: bool,
 }
 

@@ -502,7 +502,7 @@ impl SqliteStore {
     pub async fn list_work_items(
         &self,
         feature_id: FeatureId,
-        after_work_item_id: Option<WorkItemId>,
+        after_work_item_id: Option<String>,
         limit: u8,
     ) -> Result<WorkItemPage, StoreError> {
         if !(1..=100).contains(&limit) {
@@ -511,29 +511,40 @@ impl SqliteStore {
             ));
         }
         let mut transaction = self.pool.begin().await?;
-        let cursor = if let Some(after_work_item_id) = after_work_item_id {
-            Some(
-                sqlx::query(
-                    "SELECT priority, created_at, work_item_id FROM work_items
-                     WHERE feature_id = ? AND work_item_id = ?",
-                )
-                .bind(feature_id.to_string())
-                .bind(after_work_item_id.to_string())
-                .fetch_optional(&mut *transaction)
-                .await?
-                .ok_or_else(|| {
-                    StoreError::NotFound(format!(
-                        "work-item cursor {after_work_item_id} in feature {feature_id}"
-                    ))
-                })?,
-            )
-        } else {
-            None
-        };
         let mut query = QueryBuilder::<Sqlite>::new("SELECT * FROM work_items WHERE feature_id = ");
         query.push_bind(feature_id.to_string());
-        if let Some(cursor) = cursor {
-            let priority: i64 = cursor.try_get("priority")?;
+        if let Some(token) = after_work_item_id {
+            // The creation timestamp is immutable. Priority can change between calls.
+            let (id, priority) = match token.split_once(':') {
+                Some((id, value)) => (
+                    id,
+                    Some(value.parse::<i16>().map_err(|_| {
+                        StoreError::Conflict("invalid work-item cursor priority".into())
+                    })?),
+                ),
+                None => (token.as_str(), None),
+            };
+            let after_work_item_id = WorkItemId::parse(id)
+                .map_err(|_| StoreError::Conflict("invalid work-item cursor ID".into()))?;
+            let cursor = sqlx::query(
+                "SELECT priority, created_at, work_item_id FROM work_items
+                     WHERE feature_id = ? AND work_item_id = ?",
+            )
+            .bind(feature_id.to_string())
+            .bind(after_work_item_id.to_string())
+            .fetch_optional(&mut *transaction)
+            .await?
+            .ok_or_else(|| {
+                StoreError::NotFound(format!(
+                    "work-item cursor {after_work_item_id} in feature {feature_id}"
+                ))
+            })?;
+            let priority = priority
+                .map(i64::from)
+                .unwrap_or(cursor.try_get("priority")?);
+            query
+                .push(" AND work_item_id <> ")
+                .push_bind(after_work_item_id.to_string());
             let created_at: String = cursor.try_get("created_at")?;
             let work_item_id: String = cursor.try_get("work_item_id")?;
             query
@@ -615,7 +626,9 @@ impl SqliteStore {
         }
         transaction.commit().await?;
         Ok(WorkItemPage {
-            next_cursor: items.last().map(|item| item.work_item_id),
+            next_cursor: items
+                .last()
+                .map(|item| format!("{}:{}", item.work_item_id, item.priority)),
             items,
             has_more,
         })

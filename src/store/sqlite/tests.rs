@@ -5700,6 +5700,17 @@ async fn work_item_pages_are_bounded_and_reads_keep_revision_with_dependencies()
     assert_eq!(first_page.items.len(), 2);
     assert!(first_page.has_more);
     assert_eq!(first_page.items[0].priority, 3);
+    let boundary = first_page.items[1].work_item_id;
+    let legacy = store
+        .list_work_items(feature.feature_id, Some(boundary.to_string()), 2)
+        .await
+        .unwrap();
+    assert_eq!(legacy.items[0].work_item_id, created[2].work_item_id);
+    sqlx::query("UPDATE work_items SET priority = 0 WHERE work_item_id = ?")
+        .bind(boundary.to_string())
+        .execute(&store.pool)
+        .await
+        .unwrap();
     let second_page = store
         .list_work_items(feature.feature_id, first_page.next_cursor, 2)
         .await
