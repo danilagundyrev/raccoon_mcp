@@ -13,7 +13,7 @@ pub struct OperationalMetrics {
     pub oldest_pending_delivery_age_seconds: Option<u64>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LeaseMaintenanceReport {
     pub disconnected_orchestrators: u64,
     pub abandoned_workers: u64,

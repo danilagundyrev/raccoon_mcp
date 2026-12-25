@@ -58,31 +58,59 @@ impl SqliteStore {
     }
 
     pub async fn run_lease_maintenance(&self) -> Result<LeaseMaintenanceReport, StoreError> {
+        const LIMIT: u32 = 32;
+        let cutoff = utc_now();
+        let mut total = LeaseMaintenanceReport::default();
+        loop {
+            let batch = self.maintain_lease_batch(&cutoff, LIMIT).await?;
+            total.abandoned_workers += batch.abandoned_workers;
+            total.requeued_requests += batch.requeued_requests;
+            total.disconnected_orchestrators += batch.disconnected_orchestrators;
+            if batch
+                .abandoned_workers
+                .max(batch.requeued_requests)
+                .max(batch.disconnected_orchestrators)
+                < u64::from(LIMIT)
+            {
+                return Ok(total);
+            }
+        }
+    }
+
+    // Release the writer between batches so waiting agents can renew their leases.
+    pub(super) async fn maintain_lease_batch(
+        &self,
+        now: &str,
+        limit: u32,
+    ) -> Result<LeaseMaintenanceReport, StoreError> {
         let _write_guard = self.write_lock.lock().await;
-        let now = utc_now();
         let mut transaction = self.pool.begin().await?;
 
         let expired_workers = sqlx::query(
             "UPDATE worker_runs
              SET status = 'abandoned', finished_at = COALESCE(finished_at, ?)
-             WHERE status IN ('created', 'active') AND lease_expires_at <= ?
+             WHERE rowid IN (SELECT rowid FROM worker_runs
+                 WHERE status IN ('created', 'active') AND lease_expires_at <= ? LIMIT ?)
              RETURNING worker_run_id, repository_id,
                  (SELECT project_id FROM repositories
                   WHERE repository_id = worker_runs.repository_id) AS project_id",
         )
-        .bind(&now)
-        .bind(&now)
+        .bind(now)
+        .bind(now)
+        .bind(limit)
         .fetch_all(&mut *transaction)
         .await?;
         let expired_requests = sqlx::query(
             "UPDATE requests
              SET status = 'pending', claimed_by_instance_id = NULL,
                  claimed_by_worker_run_id = NULL, claim_expires_at = NULL, updated_at = ?
-             WHERE status = 'claimed' AND claim_expires_at <= ?
+             WHERE rowid IN (SELECT rowid FROM requests
+                 WHERE status = 'claimed' AND claim_expires_at <= ? LIMIT ?)
              RETURNING request_id, project_id, target_repository_id",
         )
-        .bind(&now)
-        .bind(&now)
+        .bind(now)
+        .bind(now)
+        .bind(limit)
         .fetch_all(&mut *transaction)
         .await?;
         let abandoned_workers = expired_workers.len() as u64;
@@ -90,10 +118,12 @@ impl SqliteStore {
         let disconnected_orchestrators = sqlx::query(
             "UPDATE agent_instances
              SET status = 'disconnected', disconnected_at = COALESCE(disconnected_at, ?)
-             WHERE status = 'online' AND lease_expires_at <= ?",
+             WHERE rowid IN (SELECT rowid FROM agent_instances
+                 WHERE status = 'online' AND lease_expires_at <= ? LIMIT ?)",
         )
-        .bind(&now)
-        .bind(&now)
+        .bind(now)
+        .bind(now)
+        .bind(limit)
         .execute(&mut *transaction)
         .await?
         .rows_affected();
@@ -108,7 +138,7 @@ impl SqliteStore {
                 EventKind::WorkerRunFailed,
                 EventEntityType::WorkerRun,
                 &worker_run_id,
-                &now,
+                now,
             )
             .await?;
             for repository_id in event_recipients {
@@ -124,7 +154,7 @@ impl SqliteStore {
                 EventKind::RequestAvailable,
                 EventEntityType::Request,
                 &request_id,
-                &now,
+                now,
             )
             .await?;
             for repository_id in event_recipients {

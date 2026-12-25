@@ -4263,8 +4263,26 @@ async fn maintenance_reaps_expired_runtime_state_and_reports_metrics() {
     assert_eq!(before.expired_request_claims, 1);
     assert!(before.oldest_pending_delivery_at.is_some());
     assert!(before.oldest_pending_delivery_age_seconds.is_some());
+    // Force a backlog larger than a single maintenance batch.
+    sqlx::query(
+        "INSERT INTO requests(
+        request_id, project_id, requester_repository_id, target_repository_id,
+        status, handler_requirement, answer_requirement, question_summary, context_refs_json,
+        claimed_by_instance_id, claim_expires_at, created_at, updated_at)
+        SELECT ?, project_id, requester_repository_id, target_repository_id,
+        status, handler_requirement, answer_requirement, question_summary, context_refs_json,
+        claimed_by_instance_id, claim_expires_at, created_at, updated_at
+        FROM requests WHERE request_id = ?",
+    )
+    .bind(RequestId::new().to_string())
+    .bind(request.request_id.to_string())
+    .execute(&store.pool)
+    .await
+    .unwrap();
+    let first = store.maintain_lease_batch(&utc_now(), 1).await.unwrap();
+    assert_eq!(first.requeued_requests, 1);
+    assert_eq!(first.disconnected_orchestrators, 1);
     let report = store.run_lease_maintenance().await.unwrap();
-    assert_eq!(report.disconnected_orchestrators, 1);
     assert_eq!(report.requeued_requests, 1);
     assert_eq!(
         store.get_request(request.request_id).await.unwrap().status,
