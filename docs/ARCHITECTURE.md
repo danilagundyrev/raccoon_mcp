@@ -543,6 +543,7 @@ Rules:
 
 - an explicit `cursor` is the last processed event ID;
 - when `cursor` is omitted and `consumer_key` is supplied, the named checkpoint is used;
+- if the deadline expires before resolving a named checkpoint, retry `checkpoint_timeout` with the same `consumer_key` and no explicit cursor;
 - when both are omitted, the wait starts at `0`; when both are supplied, explicit `cursor` wins;
 - a returned page never changes a named checkpoint automatically;
 - call `commit_event_cursor` with `next_cursor` only after processing the page;

@@ -781,6 +781,7 @@ pub(super) fn store_error_payload(error: &StoreError) -> Value {
         });
     }
     let code = match error {
+        StoreError::CheckpointTimeout => "checkpoint_timeout",
         StoreError::NotFound(_) => "not_found",
         StoreError::Conflict(_) => "conflict",
         StoreError::RevisionConflict { .. } => unreachable!("handled above"),

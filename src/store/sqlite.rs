@@ -53,6 +53,8 @@ mod workers;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
+    #[error("event checkpoint unavailable before deadline; retry with the same consumer_key")]
+    CheckpointTimeout,
     #[error("not found: {0}")]
     NotFound(String),
     #[error("conflict: {0}")]

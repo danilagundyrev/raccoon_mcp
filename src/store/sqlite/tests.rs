@@ -4162,6 +4162,37 @@ async fn wait_deadline_includes_initial_write_lock_contention() {
     assert!(batch.events.is_empty());
     assert!(started_at.elapsed() < Duration::from_millis(300));
     drop(write_guard);
+    let actor = ActorRef::Orchestrator(connected.instance.instance_id);
+    store
+        .create_feature(CreateFeature {
+            parent_instance_id: connected.instance.instance_id,
+            title: "Test".into(),
+            summary: "Checkpoint".into(),
+        })
+        .await
+        .unwrap();
+    store
+        .commit_event_cursor(actor, "consumer", 1)
+        .await
+        .unwrap();
+    let guard = store.write_lock.lock().await;
+    let wait = store
+        .wait_for_events_from(
+            actor,
+            None,
+            Some("consumer"),
+            &[],
+            Duration::from_millis(100),
+            20,
+        )
+        .await;
+    drop(guard);
+    assert!(matches!(wait, Err(StoreError::CheckpointTimeout)));
+    let retry = store
+        .wait_for_events_from(actor, None, Some("consumer"), &[], Duration::ZERO, 20)
+        .await
+        .unwrap();
+    assert_eq!(retry.next_cursor, 1);
 
     store.pool.close().await;
     remove_database(&path);

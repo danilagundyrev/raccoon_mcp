@@ -100,6 +100,9 @@ impl SqliteStore {
         .await
         {
             Ok(result) => result?,
+            Err(_) if options.cursor.is_none() && consumer_key.is_some() => {
+                return Err(StoreError::CheckpointTimeout);
+            }
             Err(_) => return Ok(deadline_event_batch(fallback_cursor)),
         };
         let (actor, resolved_cursor) = prepared;
