@@ -93,6 +93,8 @@ Invoke-RestMethod http://127.0.0.1:8765/readyz
 
 `/healthz` only checks the HTTP process. `/readyz` opens a SQLite transaction, performs a harmless write, and rolls it back. `/metrics` is unavailable unless the server was started with `--enable-metrics`.
 
+Use one server process per SQLite database. Connect all local Codex and Claude Code sessions to that process. The server holds an OS lock on a sibling `.raccoon-lock` file until exit. The empty file can remain after shutdown. Leave it in place.
+
 `Ctrl+C` performs graceful shutdown: active waits are cancelled, maintenance stops, and local leases are expired.
 
 ## Browser mission control

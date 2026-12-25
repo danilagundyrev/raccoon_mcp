@@ -20,6 +20,7 @@ async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     init_logging(&args.log_level);
 
+    let _database_lock = lock_database(&args.database)?;
     let store = SqliteStore::open(
         &args.database,
         args.max_db_connections,
@@ -63,6 +64,38 @@ async fn main() -> anyhow::Result<()> {
     .await
 }
 
+// Keep the handle alive through shutdown, including expiration of database-wide leases.
+fn lock_database(database: &std::path::Path) -> anyhow::Result<std::fs::File> {
+    if let Some(parent) = database
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut path = match database.canonicalize() {
+        Ok(path) => path.into_os_string(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            database.as_os_str().to_owned()
+        }
+        Err(error) => return Err(error.into()),
+    };
+    path.push(".raccoon-lock");
+    let file = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("cannot open database lock {path:?}"))?;
+    file.try_lock().with_context(|| {
+        format!(
+            "cannot lock {} for Raccoon MCP; check for another running server",
+            database.display()
+        )
+    })?;
+    Ok(file)
+}
+
 fn init_logging(level: &str) {
     let _ = tracing_subscriber::registry()
         .with(logging_targets(level))
@@ -93,6 +126,22 @@ mod tests {
     use tracing::Level;
 
     use super::*;
+
+    #[test]
+    fn database_lock_is_exclusive_until_server_exit() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let database = dir.join("hub.sqlite3");
+        let first = lock_database(&database).unwrap();
+        assert!(lock_database(&database).is_err());
+        let other = lock_database(&dir.join("other.sqlite3")).unwrap();
+        drop(first);
+        drop(lock_database(&database).unwrap());
+        drop(other);
+        for name in ["hub.sqlite3.raccoon-lock", "other.sqlite3.raccoon-lock"] {
+            std::fs::remove_file(dir.join(name)).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn debug_logging_does_not_enable_dependency_query_traces() {

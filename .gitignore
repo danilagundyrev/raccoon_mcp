@@ -45,6 +45,7 @@ web/**/build/
 !.env.example
 
 # Local state
+*.raccoon-lock
 *.log
 
 # OS / editor
