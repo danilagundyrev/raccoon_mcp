@@ -244,46 +244,55 @@ impl SqliteStore {
         }
         ensure_feature_has_no_open_requests(&mut transaction, feature.feature_id).await?;
         ensure_feature_has_no_active_workers(&mut transaction, feature.feature_id).await?;
-        let active_items: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM work_items
-             WHERE feature_id = ? AND status IN ('claimed', 'in_progress', 'blocked')",
+        let active_claim: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM work_items
+             WHERE feature_id = ? AND status IN ('claimed', 'in_progress', 'blocked')
+               AND claim_expires_at > ?)",
+        )
+        .bind(feature.feature_id.to_string())
+        .bind(&now)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if active_claim {
+            return Err(StoreError::Conflict(format!(
+                "feature {} has actively claimed work",
+                feature.feature_id
+            )));
+        }
+        let reported: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM work_items w
+             JOIN worker_runs r ON r.work_item_id = w.work_item_id
+             JOIN artifacts a ON a.producer_worker_run_id = r.worker_run_id
+             WHERE w.feature_id = ? AND w.kind = 'implementation'
+               AND w.status NOT IN ('completed', 'cancelled')
+               AND r.role = 'executor' AND a.kind = 'implementation_report')",
         )
         .bind(feature.feature_id.to_string())
         .fetch_one(&mut *transaction)
         .await?;
-        if active_items != 0 {
-            return Err(StoreError::Conflict(format!(
-                "feature {} has {active_items} actively claimed work item(s)",
-                feature.feature_id
-            )));
+        if reported {
+            return Err(StoreError::Conflict(
+                "complete and audit reported implementation work before cancellation".to_owned(),
+            ));
         }
 
-        let rows = sqlx::query(
-            "SELECT work_item_id FROM work_items
-             WHERE feature_id = ? AND status IN ('planned', 'ready', 'failed')",
+        let rows = sqlx::query_scalar::<_, String>(
+            "UPDATE work_items
+             SET status = 'cancelled', revision = revision + 1,
+                 claim_expires_at = NULL, assignee_instance_id = NULL,
+                 updated_at = ?, finished_at = ?
+             WHERE feature_id = ? AND status NOT IN ('completed', 'cancelled')
+             RETURNING work_item_id",
         )
+        .bind(&now)
+        .bind(&now)
         .bind(feature.feature_id.to_string())
         .fetch_all(&mut *transaction)
         .await?;
         let cancelled_items = rows
             .iter()
-            .map(|row| {
-                let work_item_id: String = row.try_get("work_item_id")?;
-                Ok::<WorkItemId, StoreError>(WorkItemId::parse(&work_item_id)?)
-            })
+            .map(|id| WorkItemId::parse(id))
             .collect::<Result<Vec<_>, _>>()?;
-        sqlx::query(
-            "UPDATE work_items
-             SET status = 'cancelled', revision = revision + 1,
-                 claim_expires_at = NULL, assignee_instance_id = NULL,
-                 updated_at = ?, finished_at = ?
-             WHERE feature_id = ? AND status IN ('planned', 'ready', 'failed')",
-        )
-        .bind(&now)
-        .bind(&now)
-        .bind(feature.feature_id.to_string())
-        .execute(&mut *transaction)
-        .await?;
         append_work_item_events(&mut transaction, feature.project_id, &cancelled_items, &now)
             .await?;
         let updated = sqlx::query(

@@ -503,7 +503,7 @@ The repository that created a feature is its coordinator. After durable work sta
 }
 ```
 
-`complete_feature` rejects unfinished work items, open linked repository requests, and every active linked worker, including a butler whose request has already been answered. It also rejects every published implementation report whose WorkItem is not `verified` by an independent passing audit. `cancel_feature` rejects active claims, workers, and requests and atomically cancels remaining unclaimed `planned`, `ready`, or `failed` items; cancellation never changes verification state into `verified`. Both operations increment the feature revision and emit a terminal project-wide event.
+`complete_feature` rejects unfinished work items, open linked repository requests, and every active linked worker, including a butler whose request has already been answered. It also rejects every published implementation report whose WorkItem is not `verified` by an independent passing audit. `cancel_feature` rejects active claims, workers, and requests and atomically cancels remaining unfinished items including expired claims, unless an unfinished implementation already has a published report; cancellation never changes verification state into `verified`. Both operations increment the feature revision and emit a terminal project-wide event.
 
 Peer repositories stop their wait loop when they receive `feature_completed` or `feature_cancelled` for the current feature. A repository that joins later reads the durable terminal status through `get_feature` or `list_features`; events are wake-up hints, not the source of truth. Every orchestrator calls `disconnect_orchestrator` before it exits. MCP session DELETE is transport cleanup, not the shared completion signal.
 

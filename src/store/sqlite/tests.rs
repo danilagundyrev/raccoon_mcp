@@ -1342,6 +1342,24 @@ async fn feature_cancellation_cancels_unclaimed_items_but_rejects_active_work() 
             .await
             .is_err()
     );
+    sqlx::query("UPDATE work_items SET claim_expires_at = '2020-01-01' WHERE work_item_id = ?")
+        .bind(active_item.work_item_id.to_string())
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    store.run_lease_maintenance().await.unwrap();
+    store
+        .cancel_feature(CancelFeature {
+            parent_instance_id: backend.instance.instance_id,
+            feature_id: active_feature.feature_id,
+            expected_revision: active_feature.revision,
+        })
+        .await
+        .unwrap();
+    let cancelled = store.get_work_item(active_item.work_item_id).await.unwrap();
+    assert_eq!(cancelled.status, WorkItemStatus::Cancelled);
+    assert!(cancelled.claim_expires_at.is_none());
+    assert!(cancelled.assignee_instance_id.is_none());
 
     store.pool.close().await;
     remove_database(&path);
