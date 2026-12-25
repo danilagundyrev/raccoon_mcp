@@ -49,7 +49,7 @@ fn asset(content_type: &'static str, body: &'static str) -> Response {
 }
 
 fn observer_allowed(headers: &HeaderMap, state: &AppState) -> bool {
-    headers.get(ORIGIN).map_or(true, |origin| {
+    headers.get(ORIGIN).is_none_or(|origin| {
         origin
             .to_str()
             .is_ok_and(|origin| origin_allowed(origin, &state.allowed_hosts))

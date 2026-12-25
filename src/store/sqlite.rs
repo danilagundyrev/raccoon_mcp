@@ -168,10 +168,10 @@ impl SqliteStore {
         request_claim_lease_seconds: u16,
         work_item_claim_lease_seconds: u16,
     ) -> Result<Self, StoreError> {
-        if let Some(parent) = database_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
-            }
+        if let Some(parent) = database_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
         }
 
         let options = SqliteConnectOptions::from_str(&format!(

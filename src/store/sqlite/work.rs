@@ -1825,12 +1825,12 @@ async fn validate_work_item_relations(
         }
     }
     for id in dependency_ids {
-        if let Some(item_id) = work_item_id {
-            if dependency_reaches(transaction, *id, item_id).await? {
-                return Err(StoreError::Conflict(
-                    "work-item dependency would create a cycle".to_owned(),
-                ));
-            }
+        if let Some(item_id) = work_item_id
+            && dependency_reaches(transaction, *id, item_id).await?
+        {
+            return Err(StoreError::Conflict(
+                "work-item dependency would create a cycle".to_owned(),
+            ));
         }
     }
     if let Some(parent_id) = parent_id {
@@ -1840,12 +1840,12 @@ async fn validate_work_item_relations(
             ));
         }
         ensure_item_feature(transaction, parent_id, feature_id).await?;
-        if let Some(item_id) = work_item_id {
-            if parent_reaches(transaction, parent_id, item_id).await? {
-                return Err(StoreError::Conflict(
-                    "work-item parent would create a cycle".to_owned(),
-                ));
-            }
+        if let Some(item_id) = work_item_id
+            && parent_reaches(transaction, parent_id, item_id).await?
+        {
+            return Err(StoreError::Conflict(
+                "work-item parent would create a cycle".to_owned(),
+            ));
         }
     }
     Ok(())

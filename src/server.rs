@@ -574,27 +574,26 @@ async fn not_found() -> Response {
 }
 
 async fn mcp_post(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
-    if let Some(origin) = headers.get(ORIGIN).and_then(|value| value.to_str().ok()) {
-        if !origin_allowed(origin, &state.allowed_hosts) {
-            return json_response(
-                StatusCode::FORBIDDEN,
-                json!({ "error": "Origin is not allowed." }),
-            );
-        }
+    if let Some(origin) = headers.get(ORIGIN).and_then(|value| value.to_str().ok())
+        && !origin_allowed(origin, &state.allowed_hosts)
+    {
+        return json_response(
+            StatusCode::FORBIDDEN,
+            json!({ "error": "Origin is not allowed." }),
+        );
     }
 
-    if let Some(content_length) = headers.get(CONTENT_LENGTH) {
-        if content_length
+    if let Some(content_length) = headers.get(CONTENT_LENGTH)
+        && content_length
             .to_str()
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
             .is_none()
-        {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                json!({ "error": "Invalid Content-Length header." }),
-            );
-        }
+    {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "Invalid Content-Length header." }),
+        );
     }
 
     let payload = match serde_json::from_slice::<Value>(&body) {
@@ -766,13 +765,13 @@ async fn mcp_post(State(state): State<AppState>, headers: HeaderMap, body: Bytes
 }
 
 async fn mcp_delete(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Some(origin) = headers.get(ORIGIN).and_then(|value| value.to_str().ok()) {
-        if !origin_allowed(origin, &state.allowed_hosts) {
-            return json_response(
-                StatusCode::FORBIDDEN,
-                json!({ "error": "Origin is not allowed." }),
-            );
-        }
+    if let Some(origin) = headers.get(ORIGIN).and_then(|value| value.to_str().ok())
+        && !origin_allowed(origin, &state.allowed_hosts)
+    {
+        return json_response(
+            StatusCode::FORBIDDEN,
+            json!({ "error": "Origin is not allowed." }),
+        );
     }
     let Some(session_id) = headers
         .get("mcp-session-id")

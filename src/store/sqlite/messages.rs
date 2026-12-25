@@ -82,23 +82,22 @@ impl SqliteStore {
         } else {
             (None, None, None, None, None)
         };
-        if let (Some(explicit), Some(inherited)) = (command.thread_id, inherited_thread) {
-            if explicit != inherited {
-                return Err(StoreError::Conflict(
-                    "explicit thread_id does not match the replied-to message".to_owned(),
-                ));
-            }
+        if let (Some(explicit), Some(inherited)) = (command.thread_id, inherited_thread)
+            && explicit != inherited
+        {
+            return Err(StoreError::Conflict(
+                "explicit thread_id does not match the replied-to message".to_owned(),
+            ));
         }
         let thread_id = command.thread_id.or(inherited_thread).unwrap_or_default();
         if let (Some(explicit), Some(inherited)) = (
             command.correlation_id.as_deref(),
             inherited_correlation_id.as_deref(),
-        ) {
-            if explicit != inherited {
-                return Err(StoreError::Conflict(
-                    "explicit correlation_id does not match the replied-to message".to_owned(),
-                ));
-            }
+        ) && explicit != inherited
+        {
+            return Err(StoreError::Conflict(
+                "explicit correlation_id does not match the replied-to message".to_owned(),
+            ));
         }
         let correlation_id = command.correlation_id.or(inherited_correlation_id);
         let feature_id =
